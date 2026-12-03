@@ -357,7 +357,7 @@ body.previewing{display:flex;flex-direction:column}.previewing #studio-bar{order
   <div id="rsvp-count-wrap" hidden><label for="rsvp-count">Jumlah orang, termasuk Anda</label><select id="rsvp-count"></select></div>
   <button type="submit" class="line-btn" id="rsvp-send">Kirim konfirmasi</button><p id="rsvp-message" role="status" aria-live="polite"></p>
  </form></div></section>
-<section class="stage closing-stage"><div class="farewell-mail"><div class="closing-card"><div class="corner c1" aria-hidden="true">❧</div><div class="corner c2" aria-hidden="true">❧</div><div class="line-flower" aria-hidden="true">✧</div><h2 class="script">Terima Kasih</h2><p id="closing"></p><p class="signature" id="signature"></p><button type="button" class="line-btn" id="share-button" hidden>Bagikan undangan</button></div></div></section>
+<section class="stage closing-stage"><div class="farewell-mail"><div class="closing-card"><div class="corner c1" aria-hidden="true">❧</div><div class="corner c2" aria-hidden="true">❧</div><div class="line-flower" aria-hidden="true">✧</div><h2 class="script">Terima Kasih</h2><p id="closing"></p><p class="signature" id="signature"></p></div></div></section>
 </main><button type="button" id="music" aria-pressed="false" hidden>♫ <span>Musik</span></button></div>
 </div>
 <dialog id="lightbox" aria-label="Foto galeri"><button type="button" class="light-x" aria-label="Tutup foto">×</button><img id="light-photo" alt=""><p id="light-caption"></p><div class="light-controls"><button type="button" data-step="-1">Sebelumnya</button><button type="button" data-step="1">Berikutnya</button></div></dialog>
@@ -491,7 +491,6 @@ async function boot(){
  $('lightbox').onkeydown=e=>{if(e.key==='ArrowRight')lightPhoto(photoNo+1);if(e.key==='ArrowLeft')lightPhoto(photoNo-1);};
  $('add-calendar').onclick=calendarFile;
 
- $('share-button').hidden=conf.mode!=='guest'||!isWeb;$('share-button').onclick=async()=>{const u=new URL(location.href);u.hash='';if(navigator.share){try{await navigator.share({title:document.title,url:u.href});return;}catch(e){if(e.name==='AbortError')return;}}await copyText(u.href,'Tautan tamu disalin.');};
  musicAvailability();$('music').onclick=$('song-toggle').onclick=musicToggle;
  let err='';try{await readPublished();}catch(e){err=e.message;if(conf.mode==='guest')toast(err);}
  setupRsvp();if(conf.githubService)void refreshGitHubGuest();if(conf.mode!=='guest'&&typeof bootEditor==='function')await bootEditor(err);
