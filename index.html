@@ -453,15 +453,23 @@ function render(){
 async function copyText(value,ok){try{await navigator.clipboard.writeText(value);toast(ok);return true;}catch{window.prompt('Salin teks berikut.',value);return false;}}
 function reduced(){return matchMedia('(prefers-reduced-motion: reduce)').matches;}
 function showInvitation(open,focus=true){
+ if(!open)stopMusic();
  clearTimeout(writing);clearTimeout(opening);$('gate').classList.remove('is-opening');$('open-invitation').disabled=false;
  const finish=()=>{$('gate').hidden=open;$('inside').hidden=!open;$('gate').classList.remove('is-opening');$('open-invitation').disabled=false;
- if(!open)stopMusic();
+
  if(document.body.classList.contains('studio-on'))$('guest-shell').scrollTop=0;else window.scrollTo({top:0,behavior:'instant'});
  if(focus)(open?$('quote'):$('open-invitation')).focus({preventScroll:true});fullQuote();
  if(open&&focus&&!reduced()){const letters=Array.from($('quote').textContent),by=$('quote-by').textContent;$('quote').textContent='';$('quote-by').textContent='';
  const stride=Math.max(1,Math.ceil(letters.length/90));let i=0;
  const write=()=>{i+=stride;$('quote').textContent=letters.slice(0,i).join('');if(i<letters.length)writing=setTimeout(write,24);else $('quote-by').textContent=by;};writing=setTimeout(write,720);}};
  if(open&&focus&&!reduced()){$('open-invitation').disabled=true;$('gate').classList.add('is-opening');opening=setTimeout(finish,520);}else finish();
+}
+function applyPublished(record){
+ const changed=record.data.music?.src!==data.music?.src || record.data.music?.mode!==data.music?.mode;
+ const resume=changed && musicWanted;
+ if(changed)stopMusic();
+ data=record.data;revision=record.revision;render();
+ if(resume)void startMusic(true);
 }
 async function refreshGitHubGuest(){
  if(!isWeb||location.origin!==conf.githubOrigin)return;
@@ -471,9 +479,8 @@ async function refreshGitHubGuest(){
   const response=await fetch(url,{cache:'no-store',credentials:'omit',signal:controller.signal});
   if(response.status===204||!response.ok)return;
   const current=await response.json();if(!current.revision||!current.data?.profiles)return;
-  if(current.data.music?.src!==data.music?.src||current.data.music?.mode!==data.music?.mode)stopMusic();
   const oldRecipient=data.recipient||'';
-  data=current.data;revision=current.revision;render();
+  applyPublished(current);
   if(!guestFromLink()&&$('rsvp-name').value===oldRecipient)$('rsvp-name').value=data.recipient||'';
  }catch{}finally{clearTimeout(timer);}
 }
@@ -481,18 +488,24 @@ async function readPublished(){
  if(conf.githubService)return;
  if(!isWeb||conf.mode==='offline'||conf.single||$('settings').hasAttribute('data-live'))return;
  const res=await fetch('./undangan-publik.json',{cache:'no-store'});if(!res.ok)throw Error('Data hosting belum dapat dibaca.');const rec=await res.json();if(!rec.revision||!rec.data?.profiles)throw Error('Data hosting belum lengkap.');
- data=rec.data;revision=rec.revision;render();
+ applyPublished(rec);
 }
 async function boot(){
  render();
  if('IntersectionObserver' in window && !reduced()){const observer=new IntersectionObserver(items=>{items.forEach(it=>{if(it.isIntersecting){it.target.classList.add('seen');observer.unobserve(it.target);}});},{threshold:.07});document.querySelectorAll('main .wrap,main .closing-card').forEach(s=>{s.classList.add('reveal');observer.observe(s);});}
- $('open-invitation').onclick=()=>showInvitation(true);$('back-cover').onclick=()=>showInvitation(false);const read=document.querySelector('.read-on');read.onclick=e=>{e.preventDefault();$('mempelai').scrollIntoView({behavior:reduced()?'instant':'smooth',block:'start'});};
+ $('open-invitation').onclick=()=>{
+   openedByGuest=true;
+   if(!pausedByGuest)void startMusic(true);
+   showInvitation(true);
+ };
+ $('back-cover').onclick=()=>showInvitation(false);const read=document.querySelector('.read-on');read.onclick=e=>{e.preventDefault();$('mempelai').scrollIntoView({behavior:reduced()?'instant':'smooth',block:'start'});};
  document.querySelector('.light-x').onclick=()=>$('lightbox').close();document.querySelectorAll('[data-step]').forEach(btn=>btn.onclick=()=>lightPhoto(photoNo+Number(btn.dataset.step)));
  $('lightbox').onkeydown=e=>{if(e.key==='ArrowRight')lightPhoto(photoNo+1);if(e.key==='ArrowLeft')lightPhoto(photoNo-1);};
  $('add-calendar').onclick=calendarFile;
 
  musicAvailability();$('music').onclick=$('song-toggle').onclick=musicToggle;
  let err='';try{await readPublished();}catch(e){err=e.message;if(conf.mode==='guest')toast(err);}
+ if(conf.mode==='guest'&&!openedByGuest)void startMusic(true);
  setupRsvp();if(conf.githubService)void refreshGitHubGuest();if(conf.mode!=='guest'&&typeof bootEditor==='function')await bootEditor(err);
 }
 document.addEventListener('DOMContentLoaded',boot,{once:true});
@@ -507,17 +520,6 @@ function calendarFile(){
   lines.push('SUMMARY:'+text(ev.name+' · '+data.a+' & '+data.b),'LOCATION:'+text([ev.venue,ev.address].filter(Boolean).join(', ')),'END:VEVENT','END:VCALENDAR','');
   const url=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'})),link=el('a');
   link.href=url;link.download='Tanggal_Pernikahan.ics';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
-let audioContext,melodyTimer,noteNumber=0;
-function stopInstrumental(){clearInterval(melodyTimer);melodyTimer=null;audioContext?.suspend();$('music').setAttribute('aria-pressed','false');$('music').lastElementChild.textContent='Musik';$('song-toggle').setAttribute('aria-pressed','false');$('song-toggle').textContent='▷　Putar musik undangan';}
-async function toggleInstrumental(){
-  if(melodyTimer){stopMusic();return;}
-  try{
-    audioContext??=new (window.AudioContext||window.webkitAudioContext)();await audioContext.resume();
-    function chime(){const pitch=[293.66,349.23,392,523.25,440,392,349.23,293.66][noteNumber++%8],t=audioContext.currentTime;
-      for(const [ratio,level] of [[1,.045],[2.75,.013]]){const osc=audioContext.createOscillator(),gain=audioContext.createGain();osc.frequency.value=pitch*ratio;gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(level,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+1.65);osc.connect(gain);gain.connect(audioContext.destination);osc.start(t);osc.stop(t+1.7);}}
-    chime();melodyTimer=setInterval(chime,900);$('music').setAttribute('aria-pressed','true');$('music').lastElementChild.textContent='Matikan musik';$('song-toggle').setAttribute('aria-pressed','true');$('song-toggle').textContent='Ⅱ　Jeda musik undangan';
-  }catch{toast('Musik belum dapat diputar di browser ini.');}
 }
 
 function guestFromLink(){
@@ -561,30 +563,110 @@ function setupRsvp(){
   }catch(err){msg.textContent=err instanceof TypeError?'Jawaban belum terkirim. Periksa koneksi lalu coba lagi.':(err.message||'Koneksi terputus. Coba kirim lagi.');}finally{send.disabled=false;}
  };
 }
-let songPlayer=null;
+let audioContext, songPlayer, songMeter, songGain, levelTimer, melodyTimer, noteNumber=0;
+let musicPlaying=false, musicWanted=false, pausedByGuest=false, openedByGuest=false, musicAttempt=0;
+
 function showMusicState(playing){
+ musicPlaying=playing;
  const title=data.music?.mode==='upload'?(data.music.title||'lagu undangan'):'musik undangan';
- $('music').setAttribute('aria-pressed',String(playing));$('music').lastElementChild.textContent=playing?'Jeda':'Musik';
- $('song-toggle').setAttribute('aria-pressed',String(playing));$('song-toggle').textContent=(playing?'Ⅱ　Jeda ':'▷　Putar ')+title;
+ $('music').setAttribute('aria-pressed',String(playing));
+ $('music').lastElementChild.textContent=playing?'Jeda':'Musik';
+ $('song-toggle').setAttribute('aria-pressed',String(playing));
+ $('song-toggle').textContent=(playing?'Ⅱ　Jeda ':'▷　Putar ')+title;
 }
 function musicAvailability(){
- const mode=data.music?.mode||'builtin';
- const hidden=mode==='off'||(mode==='builtin'&&!(window.AudioContext||window.webkitAudioContext));
- $('music').hidden=$('song-toggle').hidden=hidden;document.querySelector('.soundstrip').hidden=hidden;
- showMusicState(!!melodyTimer||!!(songPlayer&&!songPlayer.paused));
+ const song=data.music||{mode:'builtin'};
+ const hidden=song.mode==='off'||(song.mode==='upload'&&!song.src)||(song.mode==='builtin'&&!(window.AudioContext||window.webkitAudioContext));
+ $('music').hidden=$('song-toggle').hidden=hidden;
+ document.querySelector('.soundstrip').hidden=hidden;
+ showMusicState(musicPlaying);
+}
+function chime(){
+ const pitch=[293.66,349.23,392,523.25,440,392,349.23,293.66][noteNumber++%8];
+ const t=audioContext.currentTime;
+ for(const [ratio,level] of [[1,.065],[2.75,.019]]){
+  const osc=audioContext.createOscillator(),gain=audioContext.createGain();
+  osc.frequency.value=pitch*ratio;
+  gain.gain.setValueAtTime(.0001,t);
+  gain.gain.exponentialRampToValueAtTime(level,t+.025);
+  gain.gain.exponentialRampToValueAtTime(.0001,t+1.65);
+  osc.connect(gain);gain.connect(audioContext.destination);
+  osc.start(t);osc.stop(t+1.7);
+ }
+}
+// Lift softer recordings by at most 3 dB. A fast compressor catches sudden peaks.
+const maxSongGain=Math.pow(10,3/20);
+function connectSongAudio(){
+ if(!audioContext?.createMediaElementSource)return;
+ const meter=audioContext.createAnalyser(),gain=audioContext.createGain(),limiter=audioContext.createDynamicsCompressor();
+ limiter.threshold.value=-1.5;limiter.knee.value=1;limiter.ratio.value=16;
+ limiter.attack.value=.003;limiter.release.value=.12;
+ meter.fftSize=2048;
+ const source=audioContext.createMediaElementSource(songPlayer);
+ source.connect(meter);meter.connect(gain);gain.connect(limiter);limiter.connect(audioContext.destination);
+ songMeter=meter;songGain=gain;
+}
+function monitorSongLevel(){
+ if(!songMeter||levelTimer)return;
+ const samples=new Float32Array(songMeter.fftSize);
+ const measure=()=>{
+  songMeter.getFloatTimeDomainData(samples);
+  let peak=0,energy=0;
+  for(const value of samples){peak=Math.max(peak,Math.abs(value));energy+=value*value;}
+  const rms=Math.sqrt(energy/samples.length);
+  const target=rms<.01?1:Math.max(1,Math.min(maxSongGain,.15/rms,.92/peak));
+  const level=songGain.gain;
+  level.setTargetAtTime(target,audioContext.currentTime,target < level.value ? .04 : .8);
+ };
+ levelTimer=setInterval(measure,150);
 }
 function stopMusic(){
- stopInstrumental();
- if(songPlayer){songPlayer.pause();songPlayer=null;}
+ ++musicAttempt;musicWanted=false;
+ clearInterval(melodyTimer);melodyTimer=null;
+ clearInterval(levelTimer);levelTimer=null;
+ if(songPlayer)songPlayer.pause();
+ if(audioContext?.state==='running')void audioContext.suspend().catch(()=>{});
  showMusicState(false);
 }
-async function musicToggle(){
+async function startMusic(automatic=false){
+ musicWanted=true;
  const song=data.music||{mode:'builtin'};
- if(song.mode==='off')return;
- if(song.mode==='builtin'){await toggleInstrumental();showMusicState(!!melodyTimer);return;}
- if(!song.src){toast('Pilih file lagu di editor terlebih dahulu.');return;}
- if(songPlayer&&!songPlayer.paused){songPlayer.pause();showMusicState(false);return;}
- if(!songPlayer){songPlayer=new Audio(song.src);songPlayer.loop=true;songPlayer.onerror=()=>{showMusicState(false);toast('Lagu belum dapat diputar. Periksa format audio.');};}
- try{await songPlayer.play();showMusicState(true);}catch{showMusicState(false);toast('Lagu belum dapat diputar oleh browser ini.');}
+ if(song.mode==='off'||(song.mode==='upload'&&!song.src)||musicPlaying)return;
+ const attempt=++musicAttempt;
+ try{
+  const Context=window.AudioContext||window.webkitAudioContext;
+  if(!audioContext&&Context){try{audioContext=new Context();}catch{}}
+  if(song.mode==='builtin'){
+   if(!audioContext)return;
+   await audioContext.resume();
+   if(attempt!==musicAttempt||audioContext.state!=='running')return;
+   chime();melodyTimer=setInterval(chime,900);
+  }else{
+   if(!songPlayer){
+    songPlayer=new Audio();songPlayer.loop=true;
+    try{connectSongAudio();}catch{} // Native playback is sufficient without Web Audio.
+    songPlayer.onerror=()=>{stopMusic();toast('Lagu belum dapat diputar. Periksa format audio.');};
+    songPlayer.onpause=()=>{if(songPlayer.paused)showMusicState(false);};
+   }
+   if(songPlayer.getAttribute('src')!==song.src){
+    songPlayer.src=song.src;
+    if(songGain){songGain.gain.cancelScheduledValues(audioContext.currentTime);songGain.gain.setValueAtTime(1,audioContext.currentTime);}
+   }
+   // Request both inside the tap, before either promise yields.
+   const ready=songMeter?audioContext.resume():undefined;
+   await Promise.all([ready,songPlayer.play()]);
+   if(attempt!==musicAttempt)return;
+   monitorSongLevel();
+  }
+  showMusicState(true);
+ }catch{
+  if(attempt!==musicAttempt)return;
+  showMusicState(false);
+  if(!automatic)toast('Ketuk Putar musik untuk mencoba lagi.');
+ }
+}
+function musicToggle(){
+ if(musicPlaying){pausedByGuest=true;stopMusic();return;}
+ pausedByGuest=false;void startMusic();
 }
 </script></body></html>
