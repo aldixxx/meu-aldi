@@ -436,6 +436,24 @@ body.previewing{display:flex;flex-direction:column}.previewing #studio-bar{order
 .profiles .profile-frame{width:clamp(9.5rem,42cqi,12rem);height:auto;aspect-ratio:3/4;border-radius:50%;margin:8px auto 4px}
 .profiles .person-text{width:100%}
 .profiles .person-text>b{max-width:100%}
+
+/* Reveal each portrait and its details in a soft stagger as it enters the viewport. */
+@media(prefers-reduced-motion:no-preference){
+ body:not(.studio-on) .person:first-child,
+ body:not(.studio-on) .person:nth-child(2){--arrive-x:0px;--arrive-y:26px}
+ body:not(.studio-on) .person .profile-frame,
+ body:not(.studio-on) .person .person-text>*{
+  opacity:0;
+  transform:translateY(16px);
+  transition:opacity .62s ease,transform .62s cubic-bezier(.2,.7,.2,1);
+ }
+ body:not(.studio-on) .person.has-entered .profile-frame,
+ body:not(.studio-on) .person.has-entered .person-text>*{opacity:1;transform:translateY(0)}
+ body:not(.studio-on) .person.has-entered .profile-frame{transition-delay:.06s}
+ body:not(.studio-on) .person.has-entered .person-text>h3{transition-delay:.18s}
+ body:not(.studio-on) .person.has-entered .person-text>b{transition-delay:.3s}
+ body:not(.studio-on) .person.has-entered .person-text>p{transition-delay:.42s}
+}
 </style></head><body><svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="i-bloom" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="1.4"><path id="petal" d="M24 20C17 15 18 8 24 3c6 5 7 12 0 17Z"/><use href="#petal" transform="rotate(45 24 24)"/><use href="#petal" transform="rotate(90 24 24)"/><use href="#petal" transform="rotate(135 24 24)"/><use href="#petal" transform="rotate(180 24 24)"/><use href="#petal" transform="rotate(225 24 24)"/><use href="#petal" transform="rotate(270 24 24)"/><use href="#petal" transform="rotate(315 24 24)"/><circle cx="24" cy="24" r="3"/></g></symbol>
 <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M4 10h16m-11 5h2m3 0h2"/></symbol>
