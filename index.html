@@ -550,9 +550,10 @@ function renderCountdown(events){
 }
 function renderStory(){
  const parts=(data.story||'').split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean);
- $('story').hidden=!parts.length;$('story-text').replaceChildren();$('story-prints').replaceChildren();
- if(!parts.length)return;
- for(const picture of data.gallery.slice(0,2)){const img=el('img');img.src=picture.src;img.alt='';img.loading='lazy';$('story-prints').append(img);}
+ const prints=data.storyPhotos??(parts.length?data.gallery.slice(0,2).map(p=>p.src):[]);
+ $('story').hidden=!parts.length&&!prints.some(Boolean);$('story-text').replaceChildren();$('story-prints').replaceChildren();
+ if($('story').hidden)return;
+ for(const src of prints.filter(Boolean)){const img=el('img');img.src=src;img.alt='';img.loading='lazy';$('story-prints').append(img);}
  for(const part of parts){const item=el('div','milestone'),lines=part.split('\n');if(lines.length>1&&lines[0].length<=100)item.append(el('h3','script',lines.shift()));item.append(el('p','',lines.join('\n')));$('story-text').append(item);}
 }
 function waUrl(value){
@@ -624,7 +625,7 @@ function render(){
 async function copyText(value,ok){try{await navigator.clipboard.writeText(value);toast(ok);return true;}catch{window.prompt('Salin teks berikut.',value);return false;}}
 function reduced(){return matchMedia('(prefers-reduced-motion: reduce)').matches;}
 function showInvitation(open,focus=true){
- if(!open)stopMusic();
+ if(!open)pauseAllMusic();
  clearTimeout(opening);
  const gate=$('gate'),button=$('open-invitation'),letter=$('letter');
  const animate=open&&focus&&!reduced();
@@ -643,14 +644,14 @@ function showInvitation(open,focus=true){
 }
 function applyPublished(record){
  const changed=record.data.music?.src!==data.music?.src || record.data.music?.mode!==data.music?.mode;
- const resume=changed && musicWanted;
- if(changed)stopMusic();
+ const resume=changed && musicWanted && !pausedByGuest && !document.hidden;
+ if(changed)resetSong();
  data=record.data;revision=record.revision;render();
  if(resume)void startMusic(true);
 }
 async function refreshGitHubGuest(){
  if(!isWeb||location.origin!==conf.githubOrigin)return;
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
  try{
   const url=new URL(conf.githubService+'/data');url.searchParams.set('revisi',revision);
   const response=await fetch(url,{cache:'no-store',credentials:'omit',signal:controller.signal});
@@ -689,8 +690,14 @@ async function boot(){
 
  musicAvailability();$('music').onclick=$('song-toggle').onclick=musicToggle;
  let err='';try{await readPublished();}catch(e){err=e.message;if(conf.mode==='guest')toast(err);}
- if(conf.mode==='guest'&&!openedByGuest)void startMusic(true);
- setupRsvp();if(conf.githubService)void refreshGitHubGuest();if(conf.mode!=='guest'&&typeof bootEditor==='function')await bootEditor(err);
+ if(conf.mode==='guest'&&!openedByGuest&&!pausedByGuest)void startMusic(true);
+ setupRsvp();
+ if(conf.githubService){
+  await refreshGitHubGuest();
+  waitingForGuestData=false;
+  if(musicWanted&&!pausedByGuest)void startMusic(true);
+ }
+ if(conf.mode!=='guest'&&typeof bootEditor==='function')await bootEditor(err);
 }
 document.addEventListener('DOMContentLoaded',boot,{once:true});
 function calendarFile(ev){
@@ -749,6 +756,8 @@ function setupRsvp(){
 let audioContext, songPlayer, songMeter, songGain, levelTimer, melodyTimer, noteNumber=0;
 let musicPlaying=false, musicWanted=false, pausedByGuest=false, openedByGuest=false, musicAttempt=0;
 
+const ringingNotes=new Set();
+let waitingForGuestData=!!conf.githubService;
 function showMusicState(playing){
  musicPlaying=playing;
  const title=data.music?.mode==='upload'?(data.music.title||'lagu undangan'):'musik undangan';
@@ -765,6 +774,7 @@ function musicAvailability(){
  showMusicState(musicPlaying);
 }
 function chime(){
+ if(document.hidden||!musicWanted)return;
  const pitch=[293.66,349.23,392,523.25,440,392,349.23,293.66][noteNumber++%8];
  const t=audioContext.currentTime;
  for(const [ratio,level] of [[1,.065],[2.75,.019]]){
@@ -774,6 +784,8 @@ function chime(){
   gain.gain.exponentialRampToValueAtTime(level,t+.025);
   gain.gain.exponentialRampToValueAtTime(.0001,t+1.65);
   osc.connect(gain);gain.connect(audioContext.destination);
+  ringingNotes.add(osc);
+  osc.onended=()=>{ringingNotes.delete(osc);osc.disconnect();gain.disconnect();};
   osc.start(t);osc.stop(t+1.7);
  }
 }
@@ -807,14 +819,36 @@ function stopMusic(){
  ++musicAttempt;musicWanted=false;
  clearInterval(melodyTimer);melodyTimer=null;
  clearInterval(levelTimer);levelTimer=null;
+ // Suspending a context alone would let the old chimes ring again on the next track.
+ for(const osc of ringingNotes){osc.disconnect();osc.stop();}
+ ringingNotes.clear();
  if(songPlayer)songPlayer.pause();
  if(audioContext?.state==='running')void audioContext.suspend().catch(()=>{});
  showMusicState(false);
 }
+function pauseAllMusic(){
+ stopMusic();
+ $('song-preview')?.pause();
+}
+function resetSong(){
+ pauseAllMusic();
+ if(songPlayer?.hasAttribute('src')){
+  songPlayer.removeAttribute('src');
+  songPlayer.load();
+ }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseAllMusic();});
+window.addEventListener('pagehide',pauseAllMusic);
+// Some browsers keep the document visible when a different window takes focus.
+window.addEventListener('blur',pauseAllMusic);
 async function startMusic(automatic=false){
- musicWanted=true;
+ if(document.hidden||musicPlaying)return;
+ $('song-preview')?.pause();
+ // The GitHub copy may still contain a previous song. Wait for the current invitation.
+ if(waitingForGuestData){musicWanted=true;return;}
  const song=data.music||{mode:'builtin'};
- if(song.mode==='off'||(song.mode==='upload'&&!song.src)||musicPlaying)return;
+ if(song.mode==='off'||(song.mode==='upload'&&!song.src)){musicWanted=false;return;}
+ musicWanted=true;
  const attempt=++musicAttempt;
  try{
   const Context=window.AudioContext||window.webkitAudioContext;
@@ -823,13 +857,15 @@ async function startMusic(automatic=false){
    if(!audioContext)return;
    await audioContext.resume();
    if(attempt!==musicAttempt||audioContext.state!=='running')return;
+   if(document.hidden){stopMusic();return;}
    chime();melodyTimer=setInterval(chime,900);
   }else{
    if(!songPlayer){
     songPlayer=new Audio();songPlayer.loop=true;
     try{connectSongAudio();}catch{} // Native playback is sufficient without Web Audio.
-    songPlayer.onerror=()=>{stopMusic();toast('Lagu belum dapat diputar. Periksa format audio.');};
-    songPlayer.onpause=()=>{if(songPlayer.paused)showMusicState(false);};
+    songPlayer.onerror=()=>{if(musicWanted&&songPlayer.error){stopMusic();toast('Lagu belum dapat diputar. Periksa format audio.');}};
+    songPlayer.onplay=()=>{if(document.hidden||!musicWanted)songPlayer.pause();};
+    songPlayer.onpause=()=>{if(songPlayer.paused&&musicPlaying)stopMusic();};
    }
    if(songPlayer.getAttribute('src')!==song.src){
     songPlayer.src=song.src;
@@ -838,13 +874,14 @@ async function startMusic(automatic=false){
    // Request both inside the tap, before either promise yields.
    const ready=songMeter?audioContext.resume():undefined;
    await Promise.all([ready,songPlayer.play()]);
-   if(attempt!==musicAttempt)return;
+   if(attempt!==musicAttempt){if(!musicWanted)songPlayer.pause();return;}
+   if(document.hidden||songPlayer.paused){stopMusic();return;}
    monitorSongLevel();
   }
   showMusicState(true);
  }catch{
   if(attempt!==musicAttempt)return;
-  showMusicState(false);
+  stopMusic();
   if(!automatic)toast('Ketuk Putar musik untuk mencoba lagi.');
  }
 }
